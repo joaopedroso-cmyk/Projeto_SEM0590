@@ -9,6 +9,7 @@ a(2) = 0.45;
 a(3) = 0.15;
 
 limite_d1 = 1.6;
+
 % Definicao das juntas
 
 % Junta 1: prismatica
@@ -82,9 +83,14 @@ theta3 = deg2rad(45);
 
 q_dir = [d1 theta2 theta3];
 
+beta = theta2 + theta3;
+x = a(1) + a(2) * cos ( theta2 ) + a(3) * cos ( beta ) 
+y = 0
+z = d1 - a(2) * sin ( theta2 ) - a(3) * sin ( beta ) 
+beta = rad2deg(beta)
+
 % Visualizacao
 robot.plot(q_dir);
-
 robot.teach(q_dir)
 
 
@@ -105,43 +111,9 @@ fprintf('d1     = %.4f m\n', q_inv(1));
 fprintf('theta2 = %.4f graus\n', rad2deg(q_inv(2)));
 fprintf('theta3 = %.4f graus\n', rad2deg(q_inv(3)));
 
-% Verificacao pelos limites das juntas
 if q_inv(1) < 0 || q_inv(1) > limite_d1
     warning('O deslocamento d1 esta fora dos limites definidos no modelo.');
 end
-
-%%
-
-%Parametros do tubo ao qual sera executado a trajetoria
-xc = 0.149;      % centro, coordenada x [m]
-zc = 0.1;      % centro, coordenada z [m]
-R  = 0.08415;      % raio [m]
-N  = 30;        % numero de pontos
-
-% interpolação dos pontos por polinomio de 5° grau
-s = jtraj(0, 2*pi, N);
-
-q_traj = zeros(N, 3);
-
-for i = 1:N
-    x_t    = xc + R*cos(s(i));
-    z_t    = zc + R*sin(s(i));
-    beta_t = pi - s(i);
-    q_traj(i,:) = inversa(a,x_t, z_t, beta_t);   % sua função de CI
-end
-
-% Animacao
-figure;
-
-robot.plot(q_traj, ...
-    'workspace', [-0.5 1.2 -0.4 0.4 -0.5 1.6], ...
-    'trail', {'b', 'LineWidth', 2}, ...
-    'trail', {'b', 'LineWidth', 2}, ...
-    'jointdiam', 0.8, ...      % diametro dos cilindros das juntas (padrao: 5)
-    'jaxes', ...             % opcional: mostra os eixos das juntas
-    'noshadow', ...          % remove a sombra no chao
-    'noname');               % remove o nome do robo
-
 %% Trajetoria
 
 %convencao Xd = derivada de X
@@ -166,16 +138,27 @@ for i = 1:N
     beta_t = pi - phi(i);
     q_traj(i,:) = inversa(a,x_t, z_t, beta_t);
 end
-%derivadas
-xi_d  = [-R*sin(phi).*phid,  R*cos(phi).*phid,  -phid];
-xi_dd = [-R*cos(phi).*phid.^2 - R*sin(phi).*phidd,-R*sin(phi).*phid.^2 + R*cos(phi).*phidd,-phidd];
+
+figure;
+robot.plot(q_traj, ...
+    'workspace', [-0.5 1.2 -0.4 0.4 -0.5 1.6], ...
+    'trail', {'b', 'LineWidth', 2}, ...
+    'jointdiam', 0.8, ...
+    'noshadow', ...
+    'noname');
+
+
 
 %% Dinamica ao longo da trajetoria (Kane)
 %massas das juntas
 m=zeros(1,3);
-m(1) = 2;
-m(2) =2.5;
-m(3) = 5.0;
+m(1) = 2.202;
+m(2) = 1.102;
+m(3) = 4.6595;
+
+%derivadas
+xi_d  = [-R*sin(phi).*phid,  R*cos(phi).*phid,  -phid];
+xi_dd = [-R*cos(phi).*phid.^2 - R*sin(phi).*phidd,-R*sin(phi).*phid.^2 + R*cos(phi).*phidd,-phidd];
 
 qd_traj  = zeros(N,3);
 qdd_traj = zeros(N,3);
@@ -197,30 +180,24 @@ for i = 1:N
     Jud = [0, -a(2)*cos(q(2))*u(2), -a(3)*cos(beta)*u(3);
            0,  a(2)*sin(q(2))*u(2),  a(3)*sin(beta)*u(3);
            0,  0,                    0];
+
     %Aceleracao
     ud = Ju \ (xi_dd(i,:)' - Jud*u);
 
     %M * u' + V = F
     [M, V, Fg] = kane_PRR(q, u, a, m);
-    F = M*ud + V - Fg;                  % F = [F1; tau2 - tau3; tau3]
+    F = M*ud + V - Fg;
 
-    tau_traj(i,:) = [F(1), F(2) + F(3), F(3)];    % [F1, tau2, tau3]
+    tau_traj(i,:) = [F(1), F(2) + F(3), F(3)];  
 
-    % Velocidade/aceleracao das juntas
+    % Velocidade
     qd_traj(i,:)  = [u(1),  u(2),  u(3)  - u(2)];
+    %Aceleração
     qdd_traj(i,:) = [ud(1), ud(2), ud(3) - ud(2)];
 end
 
-%% Animacao
-figure;
-robot.plot(q_traj, ...
-    'workspace', [-0.5 1.2 -0.4 0.4 -0.5 1.6], ...
-    'trail', {'b', 'LineWidth', 2}, ...
-    'jointdiam', 0.8, ...
-    'noshadow', ...
-    'noname');
 
-%% Grafico de posicao
+% Grafico de posicao
 figure('Name', 'Posicao');
 subplot(3,1,1);
 plot(t, q_traj(:,1), 'LineWidth', 1.5); grid on;
